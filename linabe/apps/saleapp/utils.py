@@ -7,8 +7,19 @@ from openpyxl import Workbook
 from openpyxl.drawing.image import Image as XLImage
 from openpyxl.styles import Alignment, Font, PatternFill
 from PIL import Image as PILImage
+from decimal import Decimal
 import os
 import csv
+
+def logistics_display(value):
+    """Texto de package, volume o weight para el PDF: sin ceros decimales sobrantes; '—' si no hay dato."""
+    if value is None:
+        return '—'
+    if isinstance(value, Decimal):
+        # 'f' evita la notación científica de normalize() (p.ej. 1E+1)
+        return format(value.normalize(), 'f')
+    return str(value)
+
 
 def render_order_pdf(order, print_images='', public=False):
     """
@@ -31,6 +42,9 @@ def render_order_pdf(order, print_images='', public=False):
 
     for item in order.items.all():
         item.line_total = round(item.quantity * item.price, 2)
+        item.package_display = logistics_display(item.package)
+        item.volume_display = logistics_display(item.volume)
+        item.weight_display = logistics_display(item.weight)
 
         items.append(item)
 
