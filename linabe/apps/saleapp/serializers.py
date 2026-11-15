@@ -115,17 +115,28 @@ class ExtOrderMasterOnlySerializer(serializers.ModelSerializer):
         return attrs
 
 
+LOGISTICS_FIELDS = ('package', 'volume', 'weight')
+
+
 class PublicOrderItemSerializer(serializers.ModelSerializer):
     """Items de una orden para el enlace público (lista explícita de campos)."""
     image = serializers.SerializerMethodField()
 
     class Meta:
         model = ExtOrderItem
-        fields = ['id', 'sku', 'name', 'quantity', 'price', 'image']
+        fields = ['id', 'sku', 'name', 'quantity', 'price', 'package', 'volume', 'weight', 'image']
         read_only_fields = fields
 
     def get_image(self, obj):
         return f"{obj.sku}.jpg"
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Los datos logísticos solo se exponen si la configuración lo permite
+        if not self.context.get('show_item_logistics'):
+            for field in LOGISTICS_FIELDS:
+                data.pop(field, None)
+        return data
 
 
 class PublicOrderSerializer(serializers.ModelSerializer):
@@ -135,13 +146,18 @@ class PublicOrderSerializer(serializers.ModelSerializer):
     """
     items = PublicOrderItemSerializer(many=True, read_only=True)
     seller = serializers.SerializerMethodField()
+    show_item_logistics = serializers.SerializerMethodField()
 
     class Meta:
         model = ExtOrderMaster
         fields = ['id', 'name', 'customer_name', 'delivery_to', 'carrier_tag', 'status',
                   'total', 'created_at', 'modified_at', 'public_token_expires_at', 'items',
-                  'seller']
+                  'seller', 'show_item_logistics']
         read_only_fields = fields
+
+    def get_show_item_logistics(self, obj):
+        """True si los items incluyen package, volume y weight (context de la vista)."""
+        return bool(self.context.get('show_item_logistics'))
 
     def get_seller(self, obj):
         """Contacto del vendedor (nombre, email y teléfono), o None si no hay."""
@@ -165,7 +181,8 @@ class SaleAppSettingsSerializer(serializers.ModelSerializer):
         fields = (
             'company', 'company_name',
             'email_policy', 'email_attachments', 'email_include_images',
-            'show_package_info', 'csv_encoding',
+            'show_package_info', 'show_item_logistics_orders', 'show_item_logistics_public',
+            'csv_encoding',
             'modified_at',
         )
         read_only_fields = ('company', 'modified_at')

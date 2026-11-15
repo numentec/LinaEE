@@ -604,6 +604,35 @@ class PublicOrderLinkTests(TestCase):
 	def public_url(self, order, suffix=''):
 		return f'/linapi/saleapp/public/orders/{order.public_token}/{suffix}'
 
+	def test_public_item_logistics_follow_settings(self):
+		from .models import SaleAppSettings
+
+		order = self.create_order(items=[{
+			'sku': 'A1', 'name': 'Mesa', 'quantity': 2, 'price': '10.00',
+			'package': 6, 'volume': '0.1250', 'weight': '3.50',
+		}])
+
+		# Deshabilitado (default): los campos no se exponen
+		data = self.anon.get(self.public_url(order)).data
+		self.assertFalse(data['show_item_logistics'])
+		for field in ('package', 'volume', 'weight'):
+			self.assertNotIn(field, data['items'][0])
+
+		# El setting de la vista con login no afecta a la vista pública
+		conf = SaleAppSettings.for_order(order)
+		conf.show_item_logistics_orders = True
+		conf.save()
+		self.assertNotIn('package', self.anon.get(self.public_url(order)).data['items'][0])
+
+		conf.show_item_logistics_public = True
+		conf.save()
+		data = self.anon.get(self.public_url(order)).data
+		self.assertTrue(data['show_item_logistics'])
+		item = data['items'][0]
+		self.assertEqual(item['package'], 6)
+		self.assertEqual(item['volume'], '0.1250')
+		self.assertEqual(item['weight'], '3.50')
+
 	def test_token_issued_on_create_with_ttl(self):
 		from datetime import timedelta
 		from django.utils import timezone
@@ -673,6 +702,7 @@ class PublicOrderLinkTests(TestCase):
 		self.assertEqual(set(response.data), {
 			'id', 'name', 'customer_name', 'delivery_to', 'carrier_tag', 'status',
 			'total', 'created_at', 'modified_at', 'public_token_expires_at', 'items', 'seller',
+			'show_item_logistics',
 		})
 		self.assertEqual(response.data['seller'], {'name': 'Ana Venta', 'email': 'sale@x.com', 'phone': '555-1234'})
 		self.assertEqual(set(response.data['items'][0]), {'id', 'sku', 'name', 'quantity', 'price', 'image'})

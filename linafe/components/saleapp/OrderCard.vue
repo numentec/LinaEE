@@ -18,7 +18,20 @@
           <h3>{{ item.sku }}</h3>
         </v-row>
         <v-row no-gutters>
-          <p>{{ item.name }}</p>
+          <p :class="{ 'mb-1': showLogistics }">{{ item.name }}</p>
+        </v-row>
+        <v-row v-if="showLogistics" no-gutters>
+          <div class="logistics-breakdown">
+            <div
+              v-for="info in logisticsInfo"
+              :key="info.label"
+              class="logistics-quantity"
+              :title="info.title"
+            >
+              <span>{{ info.label }}</span>
+              <strong>{{ info.value }}</strong>
+            </div>
+          </div>
         </v-row>
         <v-row v-if="!isMobile" no-gutters>
           <v-chip color="green lighten-2" text-color="white" class="my-4">
@@ -84,6 +97,11 @@ export default {
       type: Object,
       required: true,
     },
+    // Muestra package, volume y weight del item (según SaleAppSettings)
+    showLogistics: {
+      type: Boolean,
+      default: false,
+    },
   },
   data() {
     return {
@@ -116,6 +134,22 @@ export default {
       return (
         this.getImage(this.item.id) || this.$config.fotosURL + this.item.image
       )
+    },
+
+    logisticsInfo() {
+      return [
+        { label: 'P', title: 'Package', value: this.item.package },
+        { label: 'V', title: 'Volume', value: this.item.volume },
+        { label: 'W', title: 'Weight', value: this.item.weight },
+      ].map((info) => ({
+        ...info,
+        // Sin dato informado (null): se muestra un guion; Number() quita
+        // los ceros decimales sobrantes ("0.1250" -> 0.125)
+        value:
+          info.value === null || info.value === undefined || info.value === ''
+            ? '—'
+            : Number(info.value),
+      }))
     },
 
     itemSubTotal() {
@@ -190,6 +224,23 @@ export default {
 <style scoped>
 .centered-input >>> input {
   text-align: center;
+}
+/* Mismo estilo que el desglose de inventario (Now, Tran, Fut) de ProductCard */
+.logistics-breakdown {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-width: 132px;
+  text-align: center;
+}
+.logistics-quantity {
+  color: #039be5;
+  display: flex;
+  flex-direction: column;
+  font-size: 10px;
+  line-height: 1.2;
+}
+.logistics-quantity strong {
+  font-weight: 500;
 }
 .h2-aux {
   font-size: 1.5em; /* Tamaño de fuente equivalente a <h2> */

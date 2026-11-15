@@ -183,6 +183,14 @@ class SaleAppSettings(Common):
 
     show_package_info = models.BooleanField("Show package info", default=False)
 
+    # Package, volume y weight de cada item de la orden
+    show_item_logistics_orders = models.BooleanField(
+        "Show item package/volume/weight in orders view", default=False
+    )
+    show_item_logistics_public = models.BooleanField(
+        "Show item package/volume/weight in public order", default=False
+    )
+
     csv_encoding = models.CharField(
         "CSV encoding",
         max_length=10,
@@ -210,6 +218,11 @@ class SaleAppSettings(Common):
     def for_company(cls, cia):
         obj, _ = cls.objects.get_or_create(company=cia)
         return obj
+
+    @classmethod
+    def for_order(cls, order):
+        """Configuración de la compañía del usuario que creó la orden"""
+        return cls.for_company(cls.resolve_company(user=order.created_by))
 
     @staticmethod
     def resolve_company(cia_id=None, user=None):

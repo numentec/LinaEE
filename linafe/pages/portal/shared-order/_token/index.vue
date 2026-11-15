@@ -88,7 +88,12 @@
           />
         </v-col>
         <v-col cols="12" md="8" order-md="1">
-          <OrderCard v-for="item in order.items" :key="item.id" :item="item" />
+          <OrderCard
+            v-for="item in order.items"
+            :key="item.id"
+            :item="item"
+            :show-logistics="!!order.show_item_logistics"
+          />
           <div
             v-if="!order.items || !order.items.length"
             class="text-body-2 text--secondary pa-4"

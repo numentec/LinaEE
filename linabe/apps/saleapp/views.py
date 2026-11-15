@@ -688,7 +688,9 @@ class PublicOrderView(PublicOrderBaseView):
         order, error = self.get_public_order(token)
         if error:
             return error
-        return Response(PublicOrderSerializer(order).data)
+        show_logistics = SaleAppSettings.for_order(order).show_item_logistics_public
+        serializer = PublicOrderSerializer(order, context={'show_item_logistics': show_logistics})
+        return Response(serializer.data)
 
 
 class PublicOrderPDF(PublicOrderBaseView):

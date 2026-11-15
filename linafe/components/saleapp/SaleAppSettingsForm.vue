@@ -83,6 +83,32 @@
       </v-row>
 
       <v-row>
+        <v-col cols="12">
+          <div class="text-subtitle-2">
+            Order items: package, volume and weight
+          </div>
+          <v-switch
+            v-model="conf.show_item_logistics_orders"
+            inset
+            color="secondary"
+            label="Show in orders view"
+            hint="Displays package, volume and weight below each item name for logged-in users."
+            persistent-hint
+            :error-messages="errors.show_item_logistics_orders"
+          />
+          <v-switch
+            v-model="conf.show_item_logistics_public"
+            inset
+            color="secondary"
+            label="Show in public order link"
+            hint="Displays package, volume and weight to anyone who opens the shared order link."
+            persistent-hint
+            :error-messages="errors.show_item_logistics_public"
+          />
+        </v-col>
+      </v-row>
+
+      <v-row>
         <v-col cols="12" md="6">
           <div class="text-subtitle-2 mb-2">CSV file encoding</div>
           <v-select
@@ -158,6 +184,8 @@ export default {
         email_attachments: 'pdf',
         email_include_images: false,
         show_package_info: false,
+        show_item_logistics_orders: false,
+        show_item_logistics_public: false,
         csv_encoding: 'utf-8',
       },
       errors: {},
@@ -231,6 +259,8 @@ export default {
             email_attachments: this.conf.email_attachments,
             email_include_images: this.conf.email_include_images,
             show_package_info: this.conf.show_package_info,
+            show_item_logistics_orders: this.conf.show_item_logistics_orders,
+            show_item_logistics_public: this.conf.show_item_logistics_public,
             csv_encoding: this.conf.csv_encoding,
           },
           { params: this.ciaParams }

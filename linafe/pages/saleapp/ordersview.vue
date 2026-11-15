@@ -227,7 +227,12 @@
                 :key="item.id"
               >
                 <v-col cols="12">
-                  <v-row dense><OrderCard :item="{ ...item, index }" /></v-row>
+                  <v-row dense>
+                    <OrderCard
+                      :item="{ ...item, index }"
+                      :show-logistics="showItemLogistics"
+                    />
+                  </v-row>
                   <v-row dense><v-divider class="mb-0"></v-divider></v-row>
                 </v-col>
               </v-row>
@@ -423,6 +428,7 @@ export default {
       shareOrder: {},
       shareTab: 'email',
       emailConf: { attachments: 'pdf', include_images: false },
+      showItemLogistics: false, // package, volume y weight de cada item
     }
   },
   computed: {
@@ -491,9 +497,15 @@ export default {
     // filterOrdersBy() {
     //   this.listKey += 1 // Incrementar la clave dinámica cuando el filtro cambie
     // },
+    // Otra compañía seleccionada: carga su configuración
+    'getCurCia.id'() {
+      this.loadItemLogisticsSetting()
+    },
   },
 
   activated() {
+    // También corre en el primer montaje; refleja cambios hechos en settings
+    this.loadItemLogisticsSetting()
     if (this.getJustCreated) {
       this.setJustCreated()
       if (this.lastID !== 0) {
@@ -518,6 +530,14 @@ export default {
       'fetchSaleAppSettings',
     ]),
     ...mapActions('saleapp/cart', ['loadFromOrder', 'cloneFromOrder']),
+    async loadItemLogisticsSetting() {
+      try {
+        const conf = await this.fetchSaleAppSettings()
+        this.showItemLogistics = !!conf.show_item_logistics_orders
+      } catch (error) {
+        console.error('Error loading SaleApp settings:', error)
+      }
+    },
     // Cambio de estado desde el select.
     // "Cancelled" es definitivo, por lo que se pide confirmación antes de guardarlo.
     onStatusChange(status) {
