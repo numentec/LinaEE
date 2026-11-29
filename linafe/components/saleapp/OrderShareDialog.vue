@@ -238,6 +238,15 @@ function splitEmails(value) {
     .filter(Boolean)
 }
 
+// Combinaciones de archivos que el navegador rechazó al compartir
+// (p. ej. Chrome no admite .xlsx aunque canShare() diga que sí).
+// Se conserva durante la sesión aunque se cierre el diálogo.
+const UNSHAREABLE = new Set()
+
+function filesKey(types) {
+  return [...types].sort().join(',')
+}
+
 function linkFromOrder(order) {
   return {
     public_token: order?.public_token || null,
@@ -281,6 +290,7 @@ export default {
       selPhone: this.order?.customer_cel || '',
       waBusy: false,
       waFiles: [],
+      unshareable: [...UNSHAREABLE],
       contentOptions: EMAIL_CONTENT_OPTIONS,
       rules: {
         required: (v) => splitEmails(v).length > 0 || 'Enter an email address',
@@ -297,7 +307,10 @@ export default {
     },
     // El navegador puede compartir los archivos seleccionados (Web Share API)
     filesShareable() {
-      return canShareFileTypes(this.selFiles)
+      return (
+        !this.unshareable.includes(filesKey(this.selFiles)) &&
+        canShareFileTypes(this.selFiles)
+      )
     },
     hasLink() {
       return Boolean(this.link.public_token)
@@ -418,7 +431,9 @@ export default {
         if (!this.selFiles.length) return
       }
 
-      if (!this.waFiles.length) {
+      // Si hay que descargar, la espera puede agotar el gesto del usuario
+      const fetched = !this.waFiles.length
+      if (fetched) {
         this.waBusy = true
         try {
           this.waFiles = await this.fetchOrderFiles({
@@ -440,13 +455,7 @@ export default {
       }
 
       if (!shareable) {
-        this.waFiles.forEach((file) => saveAs(file, file.name))
-        this.waFiles = []
-        this.$emit(
-          'notify',
-          'Files downloaded: attach them in the WhatsApp chat',
-          'info'
-        )
+        this.downloadWaFiles()
         return
       }
 
@@ -456,19 +465,40 @@ export default {
       } catch (error) {
         // El usuario cerró la hoja de compartir
         if (error.name === 'AbortError') return
-        // La descarga tardó y el navegador ya no considera vigente el toque:
-        // los archivos quedan listos y el siguiente toque comparte al instante
         if (error.name === 'NotAllowedError') {
-          this.$emit(
-            'notify',
-            'Files ready: tap "Open WhatsApp" to share them',
-            'info'
-          )
+          // La descarga tardó y el navegador ya no considera vigente el toque:
+          // los archivos quedan listos y el siguiente toque comparte al instante
+          if (fetched) {
+            this.$emit(
+              'notify',
+              'Files ready: tap "Open WhatsApp" to share them',
+              'info'
+            )
+            return
+          }
+          // El toque era vigente: el navegador no admite compartir estos
+          // tipos de archivo. Se recuerda y se descargan para adjuntarlos.
+          const key = filesKey(this.selFiles)
+          UNSHAREABLE.add(key)
+          this.unshareable = [...UNSHAREABLE]
+          window.open(whatsappUrl(this.selPhone, text), '_blank', 'noopener')
+          this.downloadWaFiles()
           return
         }
         this.waFiles = []
         this.$emit('notify', `Could not share: ${error.message}`, 'error')
       }
+    },
+
+    // Descarga los archivos preparados para adjuntarlos a mano en WhatsApp
+    downloadWaFiles() {
+      this.waFiles.forEach((file) => saveAs(file, file.name))
+      this.waFiles = []
+      this.$emit(
+        'notify',
+        'Files downloaded: attach them in the WhatsApp chat',
+        'info'
+      )
     },
 
     // ---- Enlace público ----
