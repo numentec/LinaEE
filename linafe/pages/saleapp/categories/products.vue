@@ -287,7 +287,7 @@ const STOCK_FILTER_METRICS = [
 
 const TEXT_FILTER_FIELDS = [
   { field: 'color', label: 'Color' },
-  { field: 'acabado', label: 'Acabado' },
+  { field: 'acabado', label: 'Finish' },
 ]
 
 const STOCK_FILTER_OPERATORS = [
