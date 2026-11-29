@@ -118,6 +118,8 @@ class User(AbstractUser):
 
     extrel = models.CharField('Relación Externa', max_length=20, blank=True)
     homelink = models.CharField('Default Home', max_length=100, default='/')
+    keep_session = models.BooleanField('Mantener sesión abierta', default=False,
+                                       help_text='Si está activo, no se cierra la sesión por inactividad')
 
     modified_at = models.DateTimeField('Fecha de modificación', auto_now=True, editable=False)
 

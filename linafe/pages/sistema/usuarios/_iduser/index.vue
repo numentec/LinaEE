@@ -302,6 +302,15 @@
                         label="Activo"
                         class="mt-0"
                       ></v-checkbox>
+                      <v-checkbox
+                        v-model="curUser.keep_session"
+                        name="keep_session"
+                        :readonly="modo == 'r'"
+                        label="Mantener sesión abierta"
+                        hint="No se cierra la sesión por inactividad (aplica en el siguiente inicio de sesión)"
+                        persistent-hint
+                        class="mt-0"
+                      ></v-checkbox>
                     </v-col>
                   </v-row>
                   <v-row>

@@ -21,6 +21,7 @@ class UserAdminx(UserAdmin):
     list_filter = (
         'is_active',
         'is_staff',
+        'keep_session',
         'date_joined',
         'modified_at',
     )

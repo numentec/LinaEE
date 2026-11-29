@@ -213,7 +213,8 @@ class LinaAuthToken(ObtainAuthToken):
                 'perms': perms,
                 'is_superuser': user.is_superuser,
                 'ugroups': ugroups,
-                'homelink': user.homelink
+                'homelink': user.homelink,
+                'keep_session': user.keep_session,
             }
         })
 # user_logged_in.disconnect(update_last_login, dispatch_uid='update_last_login')

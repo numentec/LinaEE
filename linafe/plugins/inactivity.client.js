@@ -31,6 +31,28 @@ export default (context) => {
     }
   }
 
+  // Usuarios con la opción "Mantener sesión abierta" (User.keep_session)
+  // no se desconectan por inactividad.
+  const shouldKeepSession = () => {
+    const auth = getAuth()
+    if (auth && auth.user && typeof auth.user.keep_session !== 'undefined') {
+      return Boolean(auth.user.keep_session)
+    }
+    const curuser =
+      store && store.state && store.state.sistema
+        ? store.state.sistema.curuser
+        : null
+    if (curuser && typeof curuser.keep_session !== 'undefined') {
+      return Boolean(curuser.keep_session)
+    }
+    try {
+      const stored = JSON.parse(localStorage.getItem('lina_curuser'))
+      return Boolean(stored && stored.keep_session)
+    } catch (e) {
+      return false
+    }
+  }
+
   const updateActivity = () => {
     try {
       localStorage.setItem(ACTIVITY_STORAGE_KEY, Date.now().toString())
@@ -86,6 +108,11 @@ export default (context) => {
   const checkInactivity = () => {
     if (!isUserLoggedIn()) return
 
+    if (shouldKeepSession()) {
+      updateActivity()
+      return
+    }
+
     const lastActivityStr = localStorage.getItem(ACTIVITY_STORAGE_KEY)
     if (!lastActivityStr) {
       updateActivity()
@@ -129,7 +156,7 @@ export default (context) => {
     // Comprobación inicial de inactividad
     if (isUserLoggedIn()) {
       const lastActivityStr = localStorage.getItem(ACTIVITY_STORAGE_KEY)
-      if (lastActivityStr) {
+      if (lastActivityStr && !shouldKeepSession()) {
         const lastActivity = parseInt(lastActivityStr, 10)
         const now = Date.now()
         if (now - lastActivity > INACTIVITY_TIMEOUT_MS) {
