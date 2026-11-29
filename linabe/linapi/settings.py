@@ -155,7 +155,7 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_THROTTLE_RATES': {
         'anon': '100/day',
-        'user': '1000/day',
+        'user': '2000/day',
         # Enlace público de órdenes (sin login)
         'public_order': '120/hour',
         'public_order_download': '30/hour',
