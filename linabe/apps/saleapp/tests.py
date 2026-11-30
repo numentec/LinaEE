@@ -9,6 +9,7 @@ from .views import (
 	SuggestProductsAPIView,
 	parse_description_filter,
 	parse_description_text,
+	parse_list_filters,
 	parse_sku_prefix,
 	parse_stock_filters,
 	parse_text_filters,
@@ -80,17 +81,53 @@ class ParseSkuPrefixTests(TestCase):
 class ParseTextFiltersTests(TestCase):
 	def test_text_filters_are_optional(self):
 		self.assertEqual(
-			parse_text_filters({}), {'color': None, 'acabado': None}
+			parse_text_filters({}),
+			{'size': None, 'color': None, 'acabado': None},
 		)
 
 	def test_trims_values_and_ignores_blank_text(self):
-		filters = parse_text_filters({'color': '  Negro ', 'acabado': '   '})
+		filters = parse_text_filters(
+			{'size': ' XL ', 'color': '  Negro ', 'acabado': '   '}
+		)
 
-		self.assertEqual(filters, {'color': 'Negro', 'acabado': None})
+		self.assertEqual(
+			filters, {'size': 'XL', 'color': 'Negro', 'acabado': None}
+		)
 
 	def test_rejects_overlong_text(self):
 		with self.assertRaisesRegex(ValueError, 'color: must have at most'):
 			parse_text_filters({'color': 'x' * 51})
+
+
+class ParseListFiltersTests(TestCase):
+	def test_list_filters_are_optional(self):
+		self.assertEqual(
+			parse_list_filters({}),
+			{'sizes': None, 'colors': None, 'acabados': None},
+		)
+
+	def test_joins_each_list_with_delimiter(self):
+		filters = parse_list_filters({
+			'sizes': json.dumps(['S', 'M', 'S']),
+			'colors': json.dumps(['Negro']),
+			'acabados': '[]',
+		})
+
+		self.assertEqual(
+			filters,
+			{'sizes': 'S\x1eM', 'colors': 'Negro', 'acabados': None},
+		)
+
+	def test_errors_name_the_offending_list(self):
+		with self.assertRaisesRegex(ValueError, 'colors: must be a JSON list'):
+			parse_list_filters({'colors': 'Negro'})
+
+		raw = json.dumps([f'Talla {i}' for i in range(31)])
+		with self.assertRaisesRegex(ValueError, 'sizes: at most 30'):
+			parse_list_filters({'sizes': raw})
+
+		with self.assertRaisesRegex(ValueError, 'acabados: an item is invalid'):
+			parse_list_filters({'acabados': json.dumps(['a\x1eb'])})
 
 
 class ParseStockFiltersTests(TestCase):
@@ -173,6 +210,10 @@ class ProductsAPIViewStockFilterTests(TestCase):
 				'instock_value': '5',
 				'color': ' rojo ',
 				'acabado': 'mate',
+				'size': 'xl',
+				'sizes': json.dumps(['S', 'M']),
+				'colors': json.dumps(['Negro']),
+				'acabados': json.dumps(['Brillante', 'Mate']),
 				'descrips': json.dumps(['Mesa roble', 'Silla']),
 				'descrip_text': ' mesa ',
 				'sku_prefix': ' ab-1 ',
@@ -199,6 +240,10 @@ class ProductsAPIViewStockFilterTests(TestCase):
 				'Mesa roble\x1eSilla',
 				'mesa',
 				'ab-1',
+				'xl',
+				'S\x1eM',
+				'Negro',
+				'Brillante\x1eMate',
 				ref_cursor,
 			],
 		)
@@ -245,6 +290,7 @@ class ProductsAPIViewStockFilterTests(TestCase):
 				None, None,
 				None, None,
 				'ab-',
+				None, None, None, None,
 				ref_cursor,
 			],
 		)
@@ -293,12 +339,43 @@ class SuggestProductsAPIViewTests(TestCase):
 
 		db_cursor.callproc.assert_called_once_with(
 			'TEST_SUGGEST',
-			['09', '27', '0', '1,2', '01', 'mesa', ref_cursor],
+			['09', '27', '0', '1,2', '01', 'mesa', 'descrip', ref_cursor],
 		)
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(
 			response.data, [{'name': 'Mesa roble', 'products': 3}]
 		)
+
+	@patch('apps.saleapp.views.connections')
+	@patch('apps.saleapp.views.SQLQuery')
+	def test_forwards_requested_field_to_procedure(
+		self, sql_query, connections
+	):
+		sql_query.objects.filter.return_value = [
+			SimpleNamespace(content='TEST_SUGGEST')
+		]
+		db_connection = connections.__getitem__.return_value
+		db_cursor = db_connection.cursor.return_value.__enter__.return_value
+		ref_cursor = Mock()
+		ref_cursor.description = [('name',), ('products',)]
+		ref_cursor.fetchall.return_value = [('Negro', 7)]
+		db_cursor.connection.cursor.return_value = ref_cursor
+
+		response = self._get({'q': 'neg', 'field': ' Color '})
+
+		db_cursor.callproc.assert_called_once_with(
+			'TEST_SUGGEST',
+			['0', '0', '0', None, '01', 'neg', 'color', ref_cursor],
+		)
+		self.assertEqual(response.status_code, 200)
+
+	@patch('apps.saleapp.views.connections')
+	@patch('apps.saleapp.views.SQLQuery')
+	def test_rejects_unsupported_field(self, sql_query, connections):
+		response = self._get({'q': 'mesa', 'field': 'precio'})
+
+		self.assertEqual(response.status_code, 400)
+		connections.__getitem__.assert_not_called()
 
 	@patch('apps.saleapp.views.connections')
 	@patch('apps.saleapp.views.SQLQuery')

@@ -39,7 +39,9 @@ from .pagination_utils import paginate_stored_procedure_results
 
 
 STOCK_FILTER_FIELDS = ('instock', 'intransit', 'infuture')
-TEXT_FILTER_FIELDS = ('color', 'acabado')
+# Text filters match by "contains"; list filters match the selected values exactly.
+TEXT_FILTER_FIELDS = ('size', 'color', 'acabado')
+LIST_FILTER_FIELDS = ('sizes', 'colors', 'acabados')
 TEXT_FILTER_MAX_LENGTH = 50
 SKU_PREFIX_MAX_LENGTH = 50
 # Sent to Oracle as one 4000-byte-limited string, hence the tight limits.
@@ -49,6 +51,7 @@ DESCRIPTION_FILTER_MAX_LENGTH = 100
 DESCRIPTION_FILTER_MAX_BYTES = 3500
 SUGGEST_MIN_LENGTH = 2
 SUGGEST_VISTA = 41
+SUGGEST_FIELDS = ('descrip', 'size', 'color', 'acabado')
 BRANDS_LIST_PATTERN = re.compile(r'[\w\-]+(,[\w\-]+)*')
 STOCK_FILTER_OPERATORS = {
     'eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between'
@@ -90,43 +93,55 @@ def parse_sku_prefix(query_params):
     return value or None
 
 
-def parse_description_filter(query_params):
-    raw = str(query_params.get('descrips', '')).strip()
+def parse_list_filter(query_params, key):
+    """Parses a JSON list of exact values into a CHR(30)-delimited string."""
+    raw = str(query_params.get(key, '')).strip()
     if not raw:
         return None
 
     try:
         values = json.loads(raw)
     except ValueError:
-        raise ValueError('descrips: must be a JSON list of texts')
+        raise ValueError(f'{key}: must be a JSON list of texts')
     if not isinstance(values, list) or not all(
         isinstance(value, str) for value in values
     ):
-        raise ValueError('descrips: must be a JSON list of texts')
+        raise ValueError(f'{key}: must be a JSON list of texts')
 
     # Values are matched exactly, so they are kept as received.
-    descriptions = []
+    items = []
     for value in values:
-        if value.strip() and value not in descriptions:
-            descriptions.append(value)
+        if value.strip() and value not in items:
+            items.append(value)
 
-    if len(descriptions) > DESCRIPTION_FILTER_MAX_ITEMS:
+    if len(items) > DESCRIPTION_FILTER_MAX_ITEMS:
         raise ValueError(
-            f'descrips: at most {DESCRIPTION_FILTER_MAX_ITEMS} '
+            f'{key}: at most {DESCRIPTION_FILTER_MAX_ITEMS} '
             'items are allowed'
         )
     if any(
         len(value) > DESCRIPTION_FILTER_MAX_LENGTH
         or DESCRIPTION_FILTER_DELIMITER in value
-        for value in descriptions
+        for value in items
     ):
-        raise ValueError('descrips: an item is invalid or too long')
+        raise ValueError(f'{key}: an item is invalid or too long')
 
-    joined = DESCRIPTION_FILTER_DELIMITER.join(descriptions)
+    joined = DESCRIPTION_FILTER_DELIMITER.join(items)
     if len(joined.encode('utf-8')) > DESCRIPTION_FILTER_MAX_BYTES:
-        raise ValueError('descrips: the selection is too long')
+        raise ValueError(f'{key}: the selection is too long')
 
     return joined or None
+
+
+def parse_description_filter(query_params):
+    return parse_list_filter(query_params, 'descrips')
+
+
+def parse_list_filters(query_params):
+    return {
+        field: parse_list_filter(query_params, field)
+        for field in LIST_FILTER_FIELDS
+    }
 
 
 def parse_stock_filters(query_params):
@@ -273,7 +288,10 @@ class CategoryBrandListAPIView(APIView):
 
 class ProductsAPIView(APIView):
     """ Returns the list of products according to the filters passed as parameters.
-        Parameters: depto, cat, scat, brands, cia, descrips, descrip_text, sku_prefix, color, acabado, stock filters, page, page_size
+        Parameters: depto, cat, scat, brands, cia, descrips, descrip_text, sku_prefix,
+        size, sizes, color, colors, acabado, acabados, stock filters, page, page_size
+        size / color / acabado - Text the value must contain
+        sizes / colors / acabados - JSON list of exact values
         depto - Department
         cat - Category
         scat - Subcategory
@@ -319,6 +337,7 @@ class ProductsAPIView(APIView):
             )
             description_text = parse_description_text(request.query_params)
             sku_prefix = parse_sku_prefix(request.query_params)
+            list_filters = parse_list_filters(request.query_params)
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -329,6 +348,7 @@ class ProductsAPIView(APIView):
             or descriptions_filter is not None
             or description_text is not None
             or sku_prefix is not None
+            or any(list_filters.values())
         )
 
         if pvals == '00001' and not has_extra_filters:
@@ -337,11 +357,18 @@ class ProductsAPIView(APIView):
         params = [p01, p02, p03, p04, p05]
         for field in STOCK_FILTER_FIELDS:
             params.extend(stock_filters[field])
-        for field in TEXT_FILTER_FIELDS:
-            params.append(text_filters[field])
-        params.append(descriptions_filter)
-        params.append(description_text)
-        params.append(sku_prefix)
+        # Positional: must follow LINAEE_SHOPPINGCARTPRODUCTS's signature.
+        params.extend([
+            text_filters['color'],
+            text_filters['acabado'],
+            descriptions_filter,
+            description_text,
+            sku_prefix,
+            text_filters['size'],
+            list_filters['sizes'],
+            list_filters['colors'],
+            list_filters['acabados'],
+        ])
 
         qrys = SQLQuery.objects.filter(vista=idVista)
 
@@ -373,15 +400,22 @@ class ProductsAPIView(APIView):
 
 
 class SuggestProductsAPIView(APIView):
-    """ Returns up to 20 {name, products} distinct description suggestions.
-        Parameters: q, depto, cat, scat, brands (comma-separated), cia
-        q - Text to look for in the description (min 2 characters)
+    """ Returns up to 20 {name, products} distinct value suggestions.
+        Parameters: q, field, depto, cat, scat, brands (comma-separated), cia
+        q - Text to look for (min 2 characters)
+        field - Column to suggest from: descrip (default), size, color, acabado
     """
     authentication_classes = [authentication.TokenAuthentication]
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, format=None):
         q = str(request.query_params.get('q', '')).strip()
+        field = str(request.query_params.get('field', 'descrip')).strip().lower()
+        if field not in SUGGEST_FIELDS:
+            return Response(
+                {'detail': 'field: unsupported value'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if len(q) < SUGGEST_MIN_LENGTH:
             return Response([], status=status.HTTP_200_OK)
         if len(q) > TEXT_FILTER_MAX_LENGTH:
@@ -409,7 +443,7 @@ class SuggestProductsAPIView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-        params = [p01, p02, p03, p04 or None, p05, q]
+        params = [p01, p02, p03, p04 or None, p05, q, field]
 
         with connections['extdb1'].cursor() as cursor:
             refCursor = cursor.connection.cursor()

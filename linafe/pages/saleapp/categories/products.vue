@@ -63,65 +63,13 @@
         </v-alert>
         <v-row dense align="center" class="stock-filter-row">
           <v-col cols="12">
-            <v-autocomplete
-              v-model="stockFilterDraft.descrips"
-              :items="descripOptions"
-              :search-input.sync="descripSearch"
-              :loading="descripLoading"
-              :no-data-text="descripNoDataText"
-              :menu-props="descripMenuProps"
-              item-text="name"
-              item-value="name"
-              label="Description"
-              placeholder="Type to search descriptions"
-              autocomplete="off"
-              multiple
-              no-filter
-              clearable
-              dense
-              :hint="descripHint"
-              persistent-hint
-              :hide-details="!descripHint"
-            >
-              <template v-slot:selection="{ item, index }">
-                <v-chip
-                  v-if="index < descripVisibleChips"
-                  small
-                  close
-                  @click:close="removeDescrip(item.name)"
-                >
-                  <span class="descrip-chip-text">{{ item.name }}</span>
-                </v-chip>
-                <span
-                  v-if="index === descripVisibleChips"
-                  class="grey--text text-caption"
-                >
-                  (+{{ stockFilterDraft.descrips.length - descripVisibleChips }}
-                  more)
-                </span>
-              </template>
-              <template v-slot:item="{ item, attrs, on }">
-                <v-list-item v-bind="attrs" v-on="on">
-                  <template v-slot:default="{ active }">
-                    <v-list-item-action class="mr-3">
-                      <v-checkbox
-                        :input-value="active"
-                        dense
-                        hide-details
-                        readonly
-                      />
-                    </v-list-item-action>
-                    <v-list-item-content>
-                      <v-list-item-title>{{ item.name }}</v-list-item-title>
-                      <v-list-item-subtitle v-if="item.products">
-                        {{ item.products }}
-                        {{ item.products === 1 ? 'product' : 'products' }}
-                      </v-list-item-subtitle>
-                    </v-list-item-content>
-                  </template>
-                </v-list-item>
-              </template>
-            </v-autocomplete>
+            <SuggestFilter
+              v-model="stockFilterDraft[descripFilter.listKey]"
+              :search.sync="attributeSearch[descripFilter.field]"
+              :field="descripFilter.field"
+              :label="descripFilter.label"
+              :placeholder="descripFilter.placeholder"
+            />
           </v-col>
         </v-row>
         <v-row dense align="center" class="stock-filter-row">
@@ -139,21 +87,19 @@
           </v-col>
         </v-row>
         <v-row
-          v-for="textFilter in textFilterFields"
-          :key="textFilter.field"
+          v-for="attribute in attributeFilters"
+          :key="attribute.field"
           dense
           align="center"
           class="stock-filter-row"
         >
           <v-col cols="12">
-            <v-text-field
-              v-model="stockFilterDraft[textFilter.field]"
-              :label="textFilter.label"
-              maxlength="50"
-              clearable
-              dense
-              hide-details
-              @keyup.enter="applyStockFilters"
+            <SuggestFilter
+              v-model="stockFilterDraft[attribute.listKey]"
+              :search.sync="attributeSearch[attribute.field]"
+              :field="attribute.field"
+              :label="attribute.label"
+              :placeholder="attribute.placeholder"
             />
           </v-col>
         </v-row>
@@ -278,6 +224,7 @@ import { mapActions, mapGetters } from 'vuex'
 import ProductCard from '~/components/saleapp/ProductCard.vue'
 import ProductListItem from '~/components/saleapp/ProductListItem.vue'
 import Slideshow from '~/components/saleapp/Slideshow'
+import SuggestFilter from '~/components/saleapp/SuggestFilter.vue'
 
 const STOCK_FILTER_METRICS = [
   { field: 'instock', label: 'Now' },
@@ -285,9 +232,37 @@ const STOCK_FILTER_METRICS = [
   { field: 'infuture', label: 'Fut' },
 ]
 
-const TEXT_FILTER_FIELDS = [
-  { field: 'color', label: 'Color' },
-  { field: 'acabado', label: 'Finish' },
+// Multi-select filters with suggestions: selected values (listKey) match
+// exactly; with nothing selected, the typed text (textKey) matches by "contains".
+const ATTRIBUTE_FILTERS = [
+  {
+    field: 'descrip',
+    label: 'Description',
+    placeholder: 'Type to search descriptions',
+    listKey: 'descrips',
+    textKey: 'descripText',
+  },
+  {
+    field: 'size',
+    label: 'Size',
+    placeholder: 'Type to search sizes',
+    listKey: 'sizes',
+    textKey: 'size',
+  },
+  {
+    field: 'color',
+    label: 'Color',
+    placeholder: 'Type to search colors',
+    listKey: 'colors',
+    textKey: 'color',
+  },
+  {
+    field: 'acabado',
+    label: 'Finish',
+    placeholder: 'Type to search finishes',
+    listKey: 'acabados',
+    textKey: 'acabado',
+  },
 ]
 
 const STOCK_FILTER_OPERATORS = [
@@ -320,10 +295,15 @@ const STOCK_FILTER_OPERATORS = [
   },
 ]
 const BACK_TO_TOP_THRESHOLD = 400
-const DESCRIP_SEARCH_MIN_LENGTH = 2
-const DESCRIP_SEARCH_DELAY = 300
-const MAX_DESCRIP_FILTERS = 30
-const DESCRIP_TEXT_MAX_LENGTH = 50
+const MAX_ATTRIBUTE_FILTERS = 30
+const ATTRIBUTE_TEXT_MAX_LENGTH = 50
+
+function emptyAttributeSearch() {
+  return ATTRIBUTE_FILTERS.reduce((search, attribute) => {
+    search[attribute.field] = null
+    return search
+  }, {})
+}
 
 function emptyStockFilters() {
   const filters = STOCK_FILTER_METRICS.reduce((filters, metric) => {
@@ -331,11 +311,10 @@ function emptyStockFilters() {
     return filters
   }, {})
 
-  TEXT_FILTER_FIELDS.forEach((textFilter) => {
-    filters[textFilter.field] = ''
+  ATTRIBUTE_FILTERS.forEach(({ listKey }) => {
+    filters[listKey] = []
   })
 
-  filters.descrips = []
   filters.skuPrefix = ''
 
   return filters
@@ -358,11 +337,10 @@ function cloneStockFilters(filters) {
     return copy
   }, {})
 
-  TEXT_FILTER_FIELDS.forEach((textFilter) => {
-    copy[textFilter.field] = (filters && filters[textFilter.field]) || ''
+  ATTRIBUTE_FILTERS.forEach(({ listKey }) => {
+    copy[listKey] = [...((filters && filters[listKey]) || [])]
   })
 
-  copy.descrips = [...((filters && filters.descrips) || [])]
   copy.skuPrefix = (filters && filters.skuPrefix) || ''
 
   return copy
@@ -373,6 +351,7 @@ export default {
     ProductCard,
     ProductListItem,
     Slideshow,
+    SuggestFilter,
   },
 
   async asyncData({ store, error }) {
@@ -411,15 +390,12 @@ export default {
       stockFilterDraft: emptyStockFilters(),
       stockFilterError: '',
       stockFilterMetrics: STOCK_FILTER_METRICS,
-      textFilterFields: TEXT_FILTER_FIELDS,
+      descripFilter: ATTRIBUTE_FILTERS[0],
+      // Shown after the SKU field, in this order: Size, Color, Finish.
+      attributeFilters: ATTRIBUTE_FILTERS.slice(1),
       stockFilterOperators: STOCK_FILTER_OPERATORS,
       showBackToTop: false,
-      descripSearch: null,
-      descripResults: [],
-      descripLoading: false,
-      descripFailed: false,
-      descripRequestId: 0,
-      descripTimer: null,
+      attributeSearch: emptyAttributeSearch(),
       showPackageInfo: false,
     }
   },
@@ -454,13 +430,11 @@ export default {
         STOCK_FILTER_METRICS.filter(
           (metric) => this.getStockFilters[metric.field].operator
         ).length +
-        TEXT_FILTER_FIELDS.filter(
-          (textFilter) => this.getStockFilters[textFilter.field]
+        ATTRIBUTE_FILTERS.filter(
+          ({ listKey, textKey }) =>
+            this.getStockFilters[listKey].length > 0 ||
+            this.getStockFilters[textKey]
         ).length +
-        (this.getStockFilters.descrips.length > 0 ||
-        this.getStockFilters.descripText
-          ? 1
-          : 0) +
         (this.getStockFilters.skuPrefix ? 1 : 0)
       this.$store.dispatch('saleapp/products/setActiveStockFilterCount', fc)
       return fc
@@ -497,47 +471,6 @@ export default {
     showPanelFilters() {
       return this.$store.state.saleapp.products.showPanelFilters
     },
-
-    descripOptions() {
-      // Selected texts stay in the list so their chips survive new searches.
-      const selected = this.stockFilterDraft.descrips
-      const selectedNames = new Set(selected)
-      const known = new Map(this.descripResults.map((d) => [d.name, d]))
-      return [
-        ...selected.map((name) => known.get(name) || { name }),
-        ...this.descripResults.filter((d) => !selectedNames.has(d.name)),
-      ]
-    },
-
-    descripNoDataText() {
-      const query = (this.descripSearch || '').trim()
-      if (query.length < DESCRIP_SEARCH_MIN_LENGTH) {
-        return `Type at least ${DESCRIP_SEARCH_MIN_LENGTH} characters`
-      }
-      if (this.descripLoading) return 'Searching...'
-      return this.descripFailed
-        ? 'Suggestions are unavailable'
-        : 'No matching descriptions'
-    },
-
-    descripHint() {
-      const text = (this.descripSearch || '').trim()
-      if (!text) return ''
-      return this.stockFilterDraft.descrips.length > 0
-        ? 'Typed text is ignored while items are selected'
-        : `Apply to match descriptions containing "${text}"`
-    },
-
-    descripMenuProps() {
-      return {
-        maxHeight: this.$vuetify.breakpoint.mobile ? 220 : 300,
-        closeOnContentClick: false,
-      }
-    },
-
-    descripVisibleChips() {
-      return this.$vuetify.breakpoint.mobile ? 1 : 2
-    },
   },
 
   watch: {
@@ -553,9 +486,6 @@ export default {
       if (!newVal && this.showPanelFilters) {
         this.$store.dispatch('saleapp/products/setShowPanelFilters')
       }
-    },
-    descripSearch(value) {
-      this.onDescripSearch(value)
     },
   },
 
@@ -578,7 +508,6 @@ export default {
     // Limpiar event listeners
     window.removeEventListener('scroll', this.handleScroll)
     window.removeEventListener('resize', this.handleResize)
-    clearTimeout(this.descripTimer)
     this.$store.dispatch('sistema/setShowBottomNav', true)
   },
 
@@ -587,7 +516,6 @@ export default {
       'setCountFilteredProducts',
       'loadMoreProducts',
       'fetchProducts',
-      'fetchProductSuggestions',
     ]),
 
     async loadSaleAppSettings() {
@@ -604,59 +532,12 @@ export default {
     openStockFilters() {
       this.stockFilterDraft = cloneStockFilters(this.getStockFilters)
       this.stockFilterError = ''
-      this.descripSearch = this.getStockFilters.descripText || null
-      this.descripResults = []
-      this.descripFailed = false
+      this.attributeSearch = ATTRIBUTE_FILTERS.reduce((search, attribute) => {
+        search[attribute.field] =
+          this.getStockFilters[attribute.textKey] || null
+        return search
+      }, {})
       this.stockFiltersOpen = true
-    },
-
-    onDescripSearch(value) {
-      clearTimeout(this.descripTimer)
-      const query = (value || '').trim()
-
-      // Bumping the id invalidates any request still in flight.
-      if (query.length < DESCRIP_SEARCH_MIN_LENGTH) {
-        this.descripRequestId++
-        this.descripResults = []
-        this.descripLoading = false
-        this.descripFailed = false
-        return
-      }
-
-      this.descripLoading = true
-      this.descripTimer = setTimeout(
-        () => this.loadDescripSuggestions(query),
-        DESCRIP_SEARCH_DELAY
-      )
-    },
-
-    async loadDescripSuggestions(query) {
-      const requestId = ++this.descripRequestId
-      try {
-        const results = await this.fetchProductSuggestions(query)
-        if (requestId !== this.descripRequestId) return
-
-        this.descripFailed = false
-        this.descripResults = results
-          .filter((d) => d && d.name)
-          .map((d) => ({
-            name: String(d.name),
-            products: Number(d.products) || 0,
-          }))
-      } catch (error) {
-        if (requestId === this.descripRequestId) {
-          this.descripFailed = true
-          this.descripResults = []
-        }
-      } finally {
-        if (requestId === this.descripRequestId) this.descripLoading = false
-      }
-    },
-
-    removeDescrip(name) {
-      this.stockFilterDraft.descrips = this.stockFilterDraft.descrips.filter(
-        (text) => text !== name
-      )
     },
 
     closeStockFilters() {
@@ -665,37 +546,34 @@ export default {
     },
 
     async applyStockFilters() {
-      if (this.stockFilterDraft.descrips.length > MAX_DESCRIP_FILTERS) {
-        this.stockFilterError = `Description: select at most ${MAX_DESCRIP_FILTERS} items.`
-        return
+      const filters = {}
+      for (const { field, label, listKey, textKey } of ATTRIBUTE_FILTERS) {
+        const selected = this.stockFilterDraft[listKey]
+        if (selected.length > MAX_ATTRIBUTE_FILTERS) {
+          this.stockFilterError = `${label}: select at most ${MAX_ATTRIBUTE_FILTERS} items.`
+          return
+        }
+
+        // Typed text only filters when nothing was selected.
+        const typedText = selected.length
+          ? ''
+          : (this.attributeSearch[field] || '').trim()
+        if (typedText.length > ATTRIBUTE_TEXT_MAX_LENGTH) {
+          this.stockFilterError = `${label}: text must have at most ${ATTRIBUTE_TEXT_MAX_LENGTH} characters.`
+          return
+        }
+
+        filters[listKey] = [...selected]
+        filters[textKey] = typedText
       }
 
-      const typedText = (this.descripSearch || '').trim()
-      if (
-        !this.stockFilterDraft.descrips.length &&
-        typedText.length > DESCRIP_TEXT_MAX_LENGTH
-      ) {
-        this.stockFilterError = `Description: text must have at most ${DESCRIP_TEXT_MAX_LENGTH} characters.`
-        return
-      }
       const skuPrefix = String(this.stockFilterDraft.skuPrefix || '').trim()
       if (skuPrefix.length > 50) {
         this.stockFilterError = 'SKU prefix must have at most 50 characters.'
         return
       }
 
-      const filters = {
-        descrips: [...this.stockFilterDraft.descrips],
-        // Typed text only filters when nothing was selected.
-        descripText: this.stockFilterDraft.descrips.length ? '' : typedText,
-        skuPrefix,
-      }
-
-      for (const textFilter of TEXT_FILTER_FIELDS) {
-        filters[textFilter.field] = String(
-          this.stockFilterDraft[textFilter.field] || ''
-        ).trim()
-      }
+      filters.skuPrefix = skuPrefix
 
       for (const metric of STOCK_FILTER_METRICS) {
         const criterion = this.stockFilterDraft[metric.field]
@@ -747,7 +625,7 @@ export default {
 
     clearStockFilters() {
       this.stockFilterDraft = emptyStockFilters()
-      this.descripSearch = null
+      this.attributeSearch = emptyAttributeSearch()
       this.stockFilterError = ''
       return this.applyStockFilters()
     },
@@ -864,13 +742,6 @@ export default {
   font-weight: 600;
   min-width: 2rem;
   text-align: center;
-}
-
-.descrip-chip-text {
-  max-width: 140px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .back-to-top {

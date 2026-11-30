@@ -11,7 +11,28 @@ const IMAGES = [
   '/saleapp/VLCSMLORG.jpg',
 ]
 const STOCK_FILTER_FIELDS = ['instock', 'intransit', 'infuture']
-const TEXT_FILTER_FIELDS = ['color', 'acabado']
+// Selected values (listKey) match exactly; typed text (textKey) matches by "contains".
+const ATTRIBUTE_FILTERS = [
+  {
+    listKey: 'descrips',
+    listParam: 'descrips',
+    textKey: 'descripText',
+    textParam: 'descrip_text',
+  },
+  { listKey: 'sizes', listParam: 'sizes', textKey: 'size', textParam: 'size' },
+  {
+    listKey: 'colors',
+    listParam: 'colors',
+    textKey: 'color',
+    textParam: 'color',
+  },
+  {
+    listKey: 'acabados',
+    listParam: 'acabados',
+    textKey: 'acabado',
+    textParam: 'acabado',
+  },
+]
 
 function emptyStockFilters() {
   const filters = STOCK_FILTER_FIELDS.reduce((filters, field) => {
@@ -19,12 +40,11 @@ function emptyStockFilters() {
     return filters
   }, {})
 
-  TEXT_FILTER_FIELDS.forEach((field) => {
-    filters[field] = ''
+  ATTRIBUTE_FILTERS.forEach(({ listKey, textKey }) => {
+    filters[listKey] = []
+    filters[textKey] = ''
   })
 
-  filters.descrips = []
-  filters.descripText = ''
   filters.skuPrefix = ''
 
   return filters
@@ -48,20 +68,16 @@ function normalizeStockFilters(filters) {
     }
   })
 
-  TEXT_FILTER_FIELDS.forEach((field) => {
-    const value = filters && filters[field]
-    normalized[field] = typeof value === 'string' ? value.trim() : ''
-  })
-
-  normalized.descrips =
-    filters && Array.isArray(filters.descrips)
-      ? filters.descrips.filter((text) => typeof text === 'string' && text)
+  ATTRIBUTE_FILTERS.forEach(({ listKey, textKey }) => {
+    const list = filters && filters[listKey]
+    normalized[listKey] = Array.isArray(list)
+      ? list.filter((text) => typeof text === 'string' && text)
       : []
 
-  normalized.descripText =
-    filters && typeof filters.descripText === 'string'
-      ? filters.descripText.trim()
-      : ''
+    const text = filters && filters[textKey]
+    normalized[textKey] = typeof text === 'string' ? text.trim() : ''
+  })
+
   normalized.skuPrefix =
     filters && typeof filters.skuPrefix === 'string'
       ? filters.skuPrefix.trim()
@@ -84,15 +100,13 @@ function stockFilterParams(filters) {
     }
   })
 
-  TEXT_FILTER_FIELDS.forEach((field) => {
-    if (filters[field]) params[field] = filters[field]
+  ATTRIBUTE_FILTERS.forEach(({ listKey, listParam, textKey, textParam }) => {
+    if (filters[listKey].length > 0) {
+      params[listParam] = JSON.stringify(filters[listKey])
+    }
+    if (filters[textKey]) params[textParam] = filters[textKey]
   })
 
-  if (filters.descrips.length > 0) {
-    params.descrips = JSON.stringify(filters.descrips)
-  }
-
-  if (filters.descripText) params.descrip_text = filters.descripText
   if (filters.skuPrefix) params.sku_prefix = filters.skuPrefix
 
   return params
@@ -317,7 +331,10 @@ export const actions = {
     })
   },
 
-  async fetchProductSuggestions({ rootGetters }, query) {
+  async fetchProductSuggestions(
+    { rootGetters },
+    { field = 'descrip', query } = {}
+  ) {
     const selectedBrands = rootGetters['saleapp/categories/getSelectedBrands']
     const selectProductsBy =
       rootGetters['saleapp/categories/getSelectProductsBy']
@@ -328,6 +345,7 @@ export const actions = {
         brands: selectedBrands.join(','),
         cia: '01',
         q: query,
+        field,
       },
     })
 

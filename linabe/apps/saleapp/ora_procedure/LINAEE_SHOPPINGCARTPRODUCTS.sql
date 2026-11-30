@@ -19,9 +19,13 @@ create or replace PROCEDURE                 LINAEE_SHOPPINGCARTPRODUCTS
     P_DESCRIPS IN VARCHAR2 DEFAULT NULL,
     P_DESCRIP_TEXT IN VARCHAR2 DEFAULT NULL,
     P_SKU_PREFIX IN VARCHAR2 DEFAULT NULL,
+    P_SIZE IN VARCHAR2 DEFAULT NULL,
+    P_SIZES IN VARCHAR2 DEFAULT NULL,
+    P_COLORS IN VARCHAR2 DEFAULT NULL,
+    P_ACABADOS IN VARCHAR2 DEFAULT NULL,
     RESULTSET OUT SYS_REFCURSOR
 ) AS
-    query_str VARCHAR2(8000);
+    query_str VARCHAR2(16000);
     vPDEPTO VARCHAR2(100);
     is_PBRANDS NUMBER;
 
@@ -55,6 +59,15 @@ create or replace PROCEDURE                 LINAEE_SHOPPINGCARTPRODUCTS
     v_descrip_text_pattern VARCHAR2(200);
     v_sku_prefix_active NUMBER := 0;
     v_sku_prefix_pattern VARCHAR2(200);
+    v_size_active NUMBER := 0;
+    v_size_pattern VARCHAR2(200);
+    -- Lists are bound into SQL, so they must stay within the 4000-byte SQL VARCHAR2 limit.
+    v_sizes VARCHAR2(4000) := P_SIZES;
+    v_sizes_active NUMBER := 0;
+    v_colors VARCHAR2(4000) := P_COLORS;
+    v_colors_active NUMBER := 0;
+    v_acabados VARCHAR2(4000) := P_ACABADOS;
+    v_acabados_active NUMBER := 0;
 
     PROCEDURE normalize_filter(
         p_operator IN VARCHAR2,
@@ -158,6 +171,20 @@ create or replace PROCEDURE                 LINAEE_SHOPPINGCARTPRODUCTS
         RETURN UPPER(REPLACE(REPLACE(REPLACE(v_text, '\', '\\'), '%', '\%'), '_', '\_'))
             || '%';
     END prefix_pattern;
+
+    -- Lists arrive CHR(30)-delimited; returns 1 when the list is present.
+    FUNCTION check_list(p_list IN VARCHAR2) RETURN NUMBER IS
+    BEGIN
+        IF p_list IS NULL THEN
+            RETURN 0;
+        END IF;
+
+        IF REGEXP_COUNT(p_list, '[^' || CHR(30) || ']+') > c_max_descrips THEN
+            RAISE_APPLICATION_ERROR(-20007, 'Too many items selected in a filter');
+        END IF;
+
+        RETURN 1;
+    END check_list;
 BEGIN
     vPDEPTO := CASE WHEN PDEPTO = '0' THEN '%' ELSE PDEPTO END;
     is_PBRANDS := LENGTH(TRIM(PBRANDS));
@@ -191,12 +218,15 @@ BEGIN
         v_acabado_active := 1;
     END IF;
 
-    -- Descriptions arrive CHR(30)-delimited and are bound as a value, never concatenated.
-    IF v_descrips IS NOT NULL THEN
-        IF REGEXP_COUNT(v_descrips, '[^' || CHR(30) || ']+') > c_max_descrips THEN
-            RAISE_APPLICATION_ERROR(-20007, 'Too many descriptions selected');
-        END IF;
-        v_descrips_active := 1;
+    -- Lists are bound as values, never concatenated.
+    v_descrips_active := check_list(v_descrips);
+    v_sizes_active := check_list(v_sizes);
+    v_colors_active := check_list(v_colors);
+    v_acabados_active := check_list(v_acabados);
+
+    v_size_pattern := like_pattern(P_SIZE);
+    IF v_size_pattern IS NOT NULL THEN
+        v_size_active := 1;
     END IF;
 
     v_descrip_text_pattern := like_pattern(P_DESCRIP_TEXT);
@@ -235,7 +265,7 @@ BEGIN
         || '       instock AS "instock", '
         || '       co_marca AS "brand", '
         || '       colores AS "color", '
-        || '       cla1 AS "acabado" '
+        || '       cla1 AS "acabado", '
         || '       talla_descripcion AS "size" '
         || 'FROM ( '
         || '    SELECT sku, descrip, precio, descrip_en, co_marca, colores, cla1, talla_descripcion, '
@@ -268,6 +298,19 @@ BEGIN
         || '       FROM dual '
         || '       CONNECT BY LEVEL <= REGEXP_COUNT(:DESC_COUNT, ''[^' || CHR(30) || ']+''))) '
         || '  AND (:DTEXT_ACTIVE = 0 OR UPPER("name") LIKE :DTEXT_PATTERN ESCAPE ''\'') '
+        || '  AND (:SIZE_ACTIVE = 0 OR UPPER("size") LIKE :SIZE_PATTERN ESCAPE ''\'') '
+        || '  AND (:SIZES_ACTIVE = 0 OR "size" IN ( '
+        || '       SELECT REGEXP_SUBSTR(:SIZES_LIST, ''[^' || CHR(30) || ']+'', 1, LEVEL) '
+        || '       FROM dual '
+        || '       CONNECT BY LEVEL <= REGEXP_COUNT(:SIZES_COUNT, ''[^' || CHR(30) || ']+''))) '
+        || '  AND (:COLORS_ACTIVE = 0 OR "color" IN ( '
+        || '       SELECT REGEXP_SUBSTR(:COLORS_LIST, ''[^' || CHR(30) || ']+'', 1, LEVEL) '
+        || '       FROM dual '
+        || '       CONNECT BY LEVEL <= REGEXP_COUNT(:COLORS_COUNT, ''[^' || CHR(30) || ']+''))) '
+        || '  AND (:ACABADOS_ACTIVE = 0 OR "acabado" IN ( '
+        || '       SELECT REGEXP_SUBSTR(:ACABADOS_LIST, ''[^' || CHR(30) || ']+'', 1, LEVEL) '
+        || '       FROM dual '
+        || '       CONNECT BY LEVEL <= REGEXP_COUNT(:ACABADOS_COUNT, ''[^' || CHR(30) || ']+''))) '
         || '  AND (:SKU_PREFIX_ACTIVE = 0 OR UPPER(TO_CHAR("id")) LIKE :SKU_PREFIX_PATTERN ESCAPE ''\'') '
         || '  AND (:NOW_MIN_ACTIVE = 0 OR "instock" >= :NOW_MIN) '
         || '  AND (:NOW_MAX_ACTIVE = 0 OR "instock" <= :NOW_MAX) '
@@ -286,6 +329,10 @@ BEGIN
               v_acabado_active, v_acabado_pattern,
               v_descrips_active, v_descrips, v_descrips,
               v_descrip_text_active, v_descrip_text_pattern,
+              v_size_active, v_size_pattern,
+              v_sizes_active, v_sizes, v_sizes,
+              v_colors_active, v_colors, v_colors,
+              v_acabados_active, v_acabados, v_acabados,
               v_sku_prefix_active, v_sku_prefix_pattern,
               v_instock_min_active, v_instock_min,
               v_instock_max_active, v_instock_max,
