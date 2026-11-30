@@ -1,4 +1,4 @@
-create or replace PROCEDURE     LINAEE_SHOPPINGCARTPRODUCTS
+create or replace PROCEDURE                 LINAEE_SHOPPINGCARTPRODUCTS
 (
     PDEPTO IN VARCHAR2 DEFAULT '%',
     PCAT IN VARCHAR2 DEFAULT '0',
@@ -216,6 +216,10 @@ BEGIN
         || '       descrip AS "name", '
         || '       precio AS "price", '
         || '       descrip_en AS "description", '
+        || '       barcode AS "barcode", '
+        || '       empaque_numero AS "package", '
+        || '       cubicaje AS "volume", '
+        || '       peso AS "weight", '
         || '       stock AS "stock", '
         || '       CASE '
         || '           WHEN instock < 0 THEN GREATEST(intransit_original + instock, 0) '
@@ -223,7 +227,7 @@ BEGIN
         || '       END AS "intransit", '
         || '       CASE '
         || '           WHEN instock < 0 '
-        || '           THEN infuture_original + LEAST(intransit_original + instock, 0) '
+        || '           THEN infuture_original + GREATEST(intransit_original + instock, 0) '
         || '           ELSE infuture_original '
         || '       END AS "infuture", '
         || '       store_reserved AS "store_reserved", '
@@ -232,8 +236,10 @@ BEGIN
         || '       co_marca AS "brand", '
         || '       colores AS "color", '
         || '       cla1 AS "acabado" '
+        || '       talla_descripcion AS "size" '
         || 'FROM ( '
-        || '    SELECT sku, descrip, precio, descrip_en, co_marca, colores, cla1, '
+        || '    SELECT sku, descrip, precio, descrip_en, co_marca, colores, cla1, talla_descripcion, '
+        || '           barcode, empaque_numero, cubicaje, peso, '
         || '           NVL(cant_fisica, 0) AS stock, '
         || '           NVL(cant_transito, 0) AS intransit_original, '
         || '           NVL(cant_transito_fut, 0) AS infuture_original, '
@@ -242,9 +248,9 @@ BEGIN
         || '           NVL(cant_fisica, 0) '
         || '             - NVL(cant_comprometida, 0) '
         || '             - NVL(cant_comprometida_fut, 0) AS instock '
-        || '    FROM DMC.LINAEE_CATALOGO_VW '
+        || '    FROM DMC.LINAEE_CATALOGOXLOC_VW '
         || '    WHERE NVL(cant_fisica + cant_transito + cant_transito_fut, 0) > 0 '
-        || '      AND bodega = ''BC1'' '
+        || '      AND (bodega = ''BC1'' OR bodega IS NULL)'
         || '      AND co_subcat LIKE :PDEPTO '
         || '      AND (:PCAT = ''0'' OR co_cat = TO_NUMBER(:PCAT)) '
         || '      AND (:PSCAT = ''0'' OR co_dep = TO_NUMBER(:PSCAT)) ';
